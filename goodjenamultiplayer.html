@@ -1,0 +1,876 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Jenga 3D — Table Edition</title>
+<style>
+  :root{
+    --felt: #1c3a2e;
+    --felt-dark: #12241c;
+    --brass: #b8894f;
+    --brass-light: #d9ad76;
+    --ink: #ece3d2;
+    --ink-dim: #ece3d299;
+    --panel: rgba(20, 16, 12, 0.88);
+  }
+  *{ box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html,body{
+    margin:0; padding:0; width:100%; height:100%; overflow:hidden;
+    background: radial-gradient(ellipse at 50% 20%, #2a2117 0%, #0c0a08 70%);
+    font-family: 'Georgia', 'Iowan Old Style', serif;
+    color: var(--ink);
+    touch-action: none;
+  }
+  #canvas-wrap{ position:fixed; inset:0; }
+  #vignette{
+    position:fixed; inset:0; pointer-events:none; z-index:5;
+    background: radial-gradient(ellipse at 50% 45%, rgba(0,0,0,0) 45%, rgba(0,0,0,0.45) 100%);
+  }
+  canvas{ display:block; width:100%; height:100%; touch-action:none; }
+
+  /* HUD UI */
+  #hud{
+    position:fixed; left:0; right:0; top:0;
+    display:flex; justify-content:space-between; align-items:flex-start;
+    padding: 16px 20px;
+    pointer-events:none;
+    z-index: 10;
+  }
+  #title{
+    pointer-events:none;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    font-size: 12px;
+    color: var(--brass-light);
+    opacity:0.9;
+    font-family: 'Trebuchet MS', sans-serif;
+    font-weight:600;
+  }
+  #title .sub{
+    display:block;
+    font-family: 'Georgia', serif;
+    text-transform:none;
+    letter-spacing:0;
+    font-size: 22px;
+    color: var(--ink);
+    margin-top:2px;
+  }
+  #lobby-badge{
+    font-size: 12px;
+    color: #a3e635;
+    font-family: 'Trebuchet MS', sans-serif;
+    margin-top: 4px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  #lobby-badge .dot{
+    width: 8px; height: 8px; border-radius: 50%; background: #a3e635; display: inline-block;
+    box-shadow: 0 0 8px #a3e635;
+  }
+
+  #top-right-panel{
+    pointer-events:auto;
+    display:flex;
+    flex-direction:column;
+    align-items:flex-end;
+    gap:8px;
+  }
+  #stats{
+    text-align:right;
+    font-family:'Trebuchet MS', sans-serif;
+    font-size: 12px;
+    color: var(--ink-dim);
+    letter-spacing:0.04em;
+  }
+  #stats b{ color: var(--brass-light); font-size:20px; display:block; font-family:Georgia,serif; }
+
+  .custom-select{
+    background: var(--panel);
+    border: 1px solid rgba(184,137,79,0.4);
+    color: var(--brass-light);
+    padding: 6px 10px;
+    border-radius: 6px;
+    font-family: 'Trebuchet MS', sans-serif;
+    font-size: 11px;
+    outline: none;
+    cursor: pointer;
+  }
+  .custom-select option{ background: #14100c; color: var(--ink); }
+
+  #players-list{
+    font-family: 'Trebuchet MS', sans-serif;
+    font-size: 11px;
+    color: var(--ink-dim);
+    background: var(--panel);
+    padding: 4px 10px;
+    border-radius: 6px;
+    border: 1px solid rgba(184,137,79,0.25);
+  }
+
+  /* Bottom Controls */
+  #bottom-bar{
+    position:fixed; left:0; right:0; bottom:0;
+    display:flex; justify-content:space-between; align-items:flex-end;
+    padding: 18px 22px;
+    z-index:10;
+  }
+  #hint{
+    pointer-events:none;
+    font-family:'Trebuchet MS', sans-serif;
+    font-size: 12px;
+    color: var(--ink-dim);
+    background: var(--panel);
+    padding: 10px 14px;
+    border-radius: 8px;
+    border: 1px solid rgba(184,137,79,0.25);
+    line-height:1.5;
+    max-width: 250px;
+    backdrop-filter: blur(6px);
+  }
+  #hint b{ color: var(--brass-light); }
+
+  #reset-btn{
+    pointer-events:auto;
+    font-family: Georgia, serif;
+    font-size: 15px;
+    letter-spacing: 0.06em;
+    color: var(--ink);
+    background: linear-gradient(180deg, #3a2c1c, #241a10);
+    border: 1px solid var(--brass);
+    padding: 12px 22px;
+    border-radius: 8px;
+    cursor: pointer;
+    box-shadow: 0 4px 14px rgba(0,0,0,0.5);
+    transition: transform 0.15s ease, border-color 0.2s ease;
+  }
+  #reset-btn:hover{ transform: translateY(-2px); border-color: var(--brass-light); }
+  #reset-btn.urge{
+    border-color: #c96a4a;
+    animation: pulse 1.4s ease-in-out infinite;
+  }
+  @keyframes pulse{
+    0%,100%{ box-shadow: 0 4px 14px rgba(0,0,0,0.5), 0 0 0 0 rgba(201,106,74,0.5);}
+    50%{ box-shadow: 0 4px 14px rgba(0,0,0,0.5), 0 0 0 8px rgba(201,106,74,0);}
+  }
+
+  /* Banner Overlay */
+  #banner{
+    position:fixed; left:50%; top:26%;
+    transform: translate(-50%, -14px);
+    pointer-events:none;
+    font-family: Georgia, serif;
+    font-size: 28px;
+    color: var(--ink);
+    background: var(--panel);
+    border: 1px solid rgba(184,137,79,0.4);
+    padding: 16px 32px;
+    border-radius: 10px;
+    opacity: 0;
+    transition: opacity 0.5s ease, transform 0.5s ease;
+    text-align:center;
+    backdrop-filter: blur(6px);
+    z-index: 20;
+  }
+  #banner .small{ display:block; font-family:'Trebuchet MS', sans-serif; font-size: 13px; color: var(--ink-dim); margin-top:6px; }
+  #banner.show{ opacity:1; transform: translate(-50%, 0); }
+
+  /* Lobby Modal */
+  #lobby-modal{
+    position:fixed; inset:0; z-index:200;
+    background: rgba(12, 10, 8, 0.92);
+    backdrop-filter: blur(12px);
+    display:flex; align-items:center; justify-content:center;
+    padding: 20px;
+  }
+  .modal-card{
+    background: var(--panel);
+    border: 1px solid var(--brass);
+    padding: 28px;
+    border-radius: 14px;
+    max-width: 380px;
+    width: 100%;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.8);
+    text-align: center;
+  }
+  .modal-card h2{ margin: 0 0 6px 0; color: var(--brass-light); font-size: 24px; }
+  .modal-card p{ font-family: 'Trebuchet MS', sans-serif; font-size: 12px; color: var(--ink-dim); margin-bottom: 18px; }
+  .input-group{ display:flex; flex-direction:column; gap:8px; margin-bottom: 16px; text-align: left; }
+  .input-group label{ font-family: 'Trebuchet MS', sans-serif; font-size: 11px; text-transform: uppercase; color: var(--brass-light); }
+  .modal-card input{
+    background: rgba(0,0,0,0.5);
+    border: 1px solid rgba(184,137,79,0.4);
+    color: #fff;
+    padding: 10px 12px;
+    border-radius: 6px;
+    font-family: 'Trebuchet MS', sans-serif;
+    font-size: 14px;
+    outline: none;
+  }
+  .modal-card input:focus{ border-color: var(--brass-light); }
+  .btn-row{ display:flex; gap:10px; }
+  .btn-primary{
+    flex:1;
+    background: linear-gradient(180deg, #3a2c1c, #241a10);
+    border: 1px solid var(--brass);
+    color: var(--ink);
+    padding: 12px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-family: Georgia, serif;
+    font-size: 14px;
+    transition: all 0.2s ease;
+  }
+  .btn-primary:hover{ border-color: var(--brass-light); transform: translateY(-1px); }
+  .btn-secondary{
+    background: transparent;
+    border: 1px solid rgba(184,137,79,0.3);
+    color: var(--ink-dim);
+  }
+
+  #loading{
+    position:fixed; inset:0; z-index:100;
+    display:flex; align-items:center; justify-content:center;
+    flex-direction:column; gap:12px;
+    background: #0c0a08;
+    color: var(--brass-light);
+    font-family: 'Trebuchet MS', sans-serif;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    font-size: 13px;
+    transition: opacity 0.6s ease;
+  }
+  #loading .ring{
+    width:34px; height:34px; border-radius:50%;
+    border: 2px solid rgba(184,137,79,0.25);
+    border-top-color: var(--brass-light);
+    animation: spin 0.9s linear infinite;
+  }
+  @keyframes spin{ to{ transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+
+<div id="loading"><div class="ring"></div><div>Loading 3D Physics...</div></div>
+
+<div id="lobby-modal">
+  <div class="modal-card">
+    <h2>Jenga Multiplayer</h2>
+    <p>Enter your details to create or join a real-time lobby.</p>
+    <div class="input-group">
+      <label>Your Display Name</label>
+      <input type="text" id="player-name-input" placeholder="Player 1" value="Player 1" maxlength="12">
+    </div>
+    <div class="input-group">
+      <label>Lobby Room Code</label>
+      <input type="text" id="lobby-name-input" placeholder="room1" value="room1" maxlength="16">
+    </div>
+    <div class="btn-row">
+      <button class="btn-primary" id="join-lobby-btn">Enter Lobby</button>
+      <button class="btn-primary btn-secondary" id="solo-btn">Play Solo</button>
+    </div>
+  </div>
+</div>
+
+<div id="canvas-wrap"></div>
+<div id="vignette"></div>
+
+<div id="hud">
+  <div id="title">
+    Table Edition<span class="sub">Jenga</span>
+    <div id="lobby-badge"><span class="dot"></span><span id="current-room-text">Solo Mode</span></div>
+  </div>
+  <div id="top-right-panel">
+    <div id="stats"><b id="removed-count">0</b>blocks pulled</div>
+    <select id="gravity-select" class="custom-select">
+      <option value="-13.0">Earth Gravity (1.0g)</option>
+      <option value="-2.1">Moon Gravity (0.16g)</option>
+      <option value="-4.9">Mars Gravity (0.38g)</option>
+      <option value="-32.0">Jupiter Gravity (2.5g)</option>
+    </select>
+    <div id="players-list">Players: <span id="online-players-count">1</span></div>
+  </div>
+</div>
+
+<div id="banner"></div>
+
+<div id="bottom-bar">
+  <div id="hint"><b>Tap & Drag</b> a block to push or pull it out carefully.<br><b>Drag background</b> to rotate camera.</div>
+  <button id="reset-btn">↺ Reset Tower</button>
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
+import { getDatabase, ref, set, onValue, onDisconnect } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-database.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyDnNA-SWf3YwxkIc4aAxpfmf6xE2UP8snY",
+  authDomain: "jenga-simulator-multiplayer.firebaseapp.com",
+  databaseURL: "https://jenga-simulator-multiplayer-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "jenga-simulator-multiplayer",
+  storageBucket: "jenga-simulator-multiplayer.firebasestorage.app",
+  messagingSenderId: "129569271189",
+  appId: "1:129569271189:web:3ccb5930f77d4f4a8a5a9c"
+};
+
+let db = null;
+try {
+  const app = initializeApp(firebaseConfig);
+  db = getDatabase(app);
+} catch(e) { console.warn("Firebase offline or fallback active", e); }
+
+const THREE_SOURCES = [
+  "https://unpkg.com/three@0.128.0/build/three.module.js",
+  "https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.module.js",
+  "https://esm.sh/three@0.128.0"
+];
+const CANNON_SOURCES = [
+  "https://unpkg.com/cannon-es@0.20.0/dist/cannon-es.js",
+  "https://cdn.jsdelivr.net/npm/cannon-es@0.20.0/dist/cannon-es.js",
+  "https://esm.sh/cannon-es@0.20.0"
+];
+
+function setLoadingText(html){
+  const el = document.getElementById('loading');
+  if(el && el.querySelector('div:last-child')) el.lastElementChild.innerHTML = html;
+}
+
+function withTimeout(promise, ms){
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => setTimeout(() => reject(new Error("timed out")), ms))
+  ]);
+}
+
+async function loadFirstAvailable(urls, label){
+  let lastErr = null;
+  for(const url of urls){
+    try{
+      setLoadingText(`Loading ${label}…`);
+      const mod = await withTimeout(import(/* webpackIgnore: true */ url), 7000);
+      if(mod) return mod;
+    } catch(err){ lastErr = err; }
+  }
+  throw lastErr || new Error(`Could not load ${label}`);
+}
+
+let THREE, CANNON;
+try {
+  [THREE, CANNON] = await Promise.all([
+    loadFirstAvailable(THREE_SOURCES, "Three.js"),
+    loadFirstAvailable(CANNON_SOURCES, "physics engine")
+  ]);
+} catch(err){
+  console.error(err);
+  document.getElementById('loading').innerHTML = '<div style="text-align:center;">Failed to load 3D engine. Check internet connection.</div>';
+  throw err;
+}
+
+(function(){
+  "use strict";
+
+  // ================= CONFIG =================
+  const BLOCK_LEN = 3.0;
+  const BLOCK_WID = 1.0;
+  const BLOCK_HEI = 0.6;
+  const LEVELS = 18;
+  const PER_LEVEL = 3;
+  const GAP = 0.035; // slightly wider gap so middle blocks can slide out cleanly
+  const START_Y = 0.02;
+
+  const WOOD_COLORS = [0xd8a765, 0xcf9c58, 0xdba86e, 0xc9924e, 0xe0b077];
+
+  // ================= RENDERER / SCENE =================
+  const wrap = document.getElementById('canvas-wrap');
+  const renderer = new THREE.WebGLRenderer({ antialias:true, alpha:false, powerPreference:'high-performance' });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.2;
+  wrap.appendChild(renderer.domElement);
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x0c0a08);
+  scene.fog = new THREE.Fog(0x0c0a08, 22, 46);
+
+  const camera = new THREE.PerspectiveCamera(45, window.innerWidth/window.innerHeight, 0.1, 200);
+  camera.position.set(9, 8.5, 11);
+
+  // Environment Lighting
+  function buildEnvironment(){
+    const w = 512, h = 256;
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    const ctx = c.getContext('2d');
+    const grad = ctx.createLinearGradient(0, 0, 0, h);
+    grad.addColorStop(0, '#eef3fb');
+    grad.addColorStop(0.32, '#9c8a70');
+    grad.addColorStop(0.68, '#372a1c');
+    grad.addColorStop(1, '#100c08');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+
+    const equirect = new THREE.CanvasTexture(c);
+    equirect.mapping = THREE.EquirectangularReflectionMapping;
+    equirect.encoding = THREE.sRGBEncoding;
+
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    pmrem.compileEquirectangularShader();
+    const rt = pmrem.fromEquirectangular(equirect);
+    equirect.dispose();
+    pmrem.dispose();
+    return rt.texture;
+  }
+  scene.environment = buildEnvironment();
+
+  scene.add(new THREE.HemisphereLight(0x9fb4c9, 0x1a1410, 0.55));
+  const key = new THREE.DirectionalLight(0xfff2da, 1.15);
+  key.position.set(8, 14, 6);
+  key.castShadow = true;
+  key.shadow.mapSize.set(2048, 2048);
+  scene.add(key);
+
+  // Table Surface
+  const tableGeo = new THREE.CylinderGeometry(14, 14.6, 1.4, 64);
+  const tableMat = new THREE.MeshStandardMaterial({ color:0x122a20, roughness:0.9 });
+  const table = new THREE.Mesh(tableGeo, tableMat);
+  table.position.y = -0.7;
+  table.receiveShadow = true;
+  scene.add(table);
+
+  // ================= PHYSICS WORLD =================
+  const world = new CANNON.World({ gravity: new CANNON.Vec3(0, -13.0, 0) });
+  world.broadphase = new CANNON.SAPBroadphase(world);
+  world.allowSleep = false;
+  world.solver.iterations = 30;
+  world.solver.tolerance = 0.0005;
+
+  const woodMaterial = new CANNON.Material('wood');
+  const groundMaterial = new CANNON.Material('ground');
+
+  const woodWoodContact = new CANNON.ContactMaterial(woodMaterial, woodMaterial, {
+    friction: 0.28, // lower static friction so middle blocks can be slid/pushed out smoothly
+    restitution: 0.02,
+    contactEquationStiffness: 1e8,
+    contactEquationRelaxation: 3
+  });
+  world.addContactMaterial(woodWoodContact);
+
+  const groundBody = new CANNON.Body({ mass:0, material: groundMaterial, shape: new CANNON.Plane() });
+  groundBody.quaternion.setFromEuler(-Math.PI/2, 0, 0);
+  groundBody.position.set(0, START_Y - 0.001, 0);
+  world.addBody(groundBody);
+
+  // GRAVITY SELECTOR
+  const gravitySelect = document.getElementById('gravity-select');
+  gravitySelect.addEventListener('change', (e)=>{
+    const gVal = parseFloat(e.target.value);
+    world.gravity.set(0, gVal, 0);
+    syncRoomData({ gravity: gVal });
+  });
+
+  // ================= BUILD TOWER =================
+  const blockGeo = new THREE.BoxGeometry(BLOCK_LEN - GAP, BLOCK_HEI - GAP, BLOCK_WID - GAP);
+  const edgesMat = new THREE.LineBasicMaterial({ color:0x2b1c0f, transparent:true, opacity:0.25 });
+  const blocks = [];
+
+  function makeWoodMaterial(hex){
+    return new THREE.MeshPhysicalMaterial({ color: hex, roughness: 0.6, metalness: 0.02, clearcoat: 0.2 });
+  }
+
+  let blockIndex = 0;
+  for(let level=0; level<LEVELS; level++){
+    const rotated = level % 2 === 1;
+    const y = START_Y + BLOCK_HEI/2 + level * BLOCK_HEI;
+    for(let i=0; i<PER_LEVEL; i++){
+      const offset = (i - 1) * (BLOCK_WID);
+      let x = rotated ? offset : 0;
+      let z = rotated ? 0 : offset;
+      let geomRotY = rotated ? Math.PI/2 : 0;
+
+      const mat = makeWoodMaterial(WOOD_COLORS[blockIndex % WOOD_COLORS.length]);
+      const mesh = new THREE.Mesh(blockGeo, mat);
+      mesh.castShadow = true; mesh.receiveShadow = true;
+      mesh.position.set(x, y, z);
+      mesh.rotation.y = geomRotY;
+      scene.add(mesh);
+
+      const edges = new THREE.LineSegments(new THREE.EdgesGeometry(blockGeo), edgesMat);
+      mesh.add(edges);
+
+      const shape = new CANNON.Box(new CANNON.Vec3((BLOCK_LEN-GAP)/2, (BLOCK_HEI-GAP)/2, (BLOCK_WID-GAP)/2));
+      const body = new CANNON.Body({
+        mass: 1,
+        material: woodMaterial,
+        shape: shape,
+        position: new CANNON.Vec3(x, y, z),
+        linearDamping: 0.1,
+        angularDamping: 0.2,
+      });
+      body.quaternion.setFromEuler(0, geomRotY, 0);
+      world.addBody(body);
+
+      blocks.push({
+        id: blockIndex,
+        mesh, body,
+        home: {
+          pos: new THREE.Vector3(x,y,z),
+          quat: new THREE.Quaternion().setFromEuler(new THREE.Euler(0, geomRotY, 0))
+        },
+        state: 'settled',
+        level,
+        rotated,
+        pulled: false
+      });
+      blockIndex++;
+    }
+  }
+
+  const TOWER_TOP_Y = START_Y + LEVELS * BLOCK_HEI;
+  let settleTimer = 2.0; // 2 seconds stabilization buffer on boot
+
+  // ================= CAMERA CONTROLS =================
+  const controls = {
+    target: new THREE.Vector3(0, TOWER_TOP_Y*0.42, 0),
+    radius: 15, minRadius: 5, maxRadius: 32,
+    theta: Math.PI*0.28, phi: Math.PI*0.36,
+    minPhi: 0.15, maxPhi: Math.PI/2 - 0.05,
+    dragging: false, lastX: 0, lastY: 0
+  };
+
+  function updateCameraFromControls(){
+    const sp = Math.sin(controls.phi), cp = Math.cos(controls.phi);
+    const st = Math.sin(controls.theta), ct = Math.cos(controls.theta);
+    camera.position.set(
+      controls.target.x + controls.radius * sp * st,
+      controls.target.y + controls.radius * cp,
+      controls.target.z + controls.radius * sp * ct
+    );
+    camera.lookAt(controls.target);
+  }
+  updateCameraFromControls();
+
+  // ================= TAP & DRAG CONTROLS =================
+  const raycaster = new THREE.Raycaster();
+  const pointerNDC = new THREE.Vector2();
+
+  let grabbedBlock = null;
+  let dragPlane = new THREE.Plane();
+  let planeIntersect = new THREE.Vector3();
+  let dragOffset = new THREE.Vector3();
+
+  const removedCountEl = document.getElementById('removed-count');
+  let removedCount = 0;
+
+  function screenToNDC(clientX, clientY){
+    const rect = renderer.domElement.getBoundingClientRect();
+    pointerNDC.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    pointerNDC.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+  }
+
+  function pickBlock(clientX, clientY){
+    screenToNDC(clientX, clientY);
+    raycaster.setFromCamera(pointerNDC, camera);
+    const meshes = blocks.map(b => b.mesh);
+    const hits = raycaster.intersectObjects(meshes, false);
+    if(hits.length === 0) return null;
+    const mesh = hits[0].object;
+    return { block: blocks.find(b => b.mesh === mesh), point: hits[0].point };
+  }
+
+  function onPointerDown(clientX, clientY){
+    if(collapsed) return;
+    const hit = pickBlock(clientX, clientY);
+
+    if(hit){
+      grabbedBlock = hit.block;
+      grabbedBlock.state = 'grabbed';
+      grabbedBlock.body.type = CANNON.Body.KINEMATIC;
+      grabbedBlock.body.velocity.set(0,0,0);
+      grabbedBlock.body.angularVelocity.set(0,0,0);
+      grabbedBlock.mesh.material.emissive.setHex(0x553311);
+
+      const camDir = camera.getWorldDirection(new THREE.Vector3());
+      dragPlane.setFromNormalAndCoplanarPoint(camDir.negate(), hit.point);
+      dragOffset.copy(grabbedBlock.mesh.position).sub(hit.point);
+
+      for(const b of blocks){
+        if(Math.abs(b.level - grabbedBlock.level) <= 2) b.body.wakeUp();
+      }
+      return;
+    }
+
+    controls.dragging = true;
+    controls.lastX = clientX;
+    controls.lastY = clientY;
+  }
+
+  function onPointerMove(clientX, clientY){
+    if(grabbedBlock){
+      screenToNDC(clientX, clientY);
+      raycaster.setFromCamera(pointerNDC, camera);
+      if(raycaster.ray.intersectPlane(dragPlane, planeIntersect)){
+        const targetPos = planeIntersect.clone().add(dragOffset);
+
+        // Slide along long axis
+        const longAxis = grabbedBlock.rotated ? new THREE.Vector3(1,0,0) : new THREE.Vector3(0,0,1);
+        const curPos = grabbedBlock.home.pos;
+        const delta = targetPos.clone().sub(curPos);
+        const slideAmount = delta.dot(longAxis);
+
+        const newX = curPos.x + longAxis.x * slideAmount;
+        const newY = Math.max(START_Y + BLOCK_HEI/2, targetPos.y);
+        const newZ = curPos.z + longAxis.z * slideAmount;
+
+        grabbedBlock.body.position.set(newX, newY, newZ);
+        grabbedBlock.mesh.position.set(newX, newY, newZ);
+
+        const dist = Math.hypot(newX - curPos.x, newZ - curPos.z);
+        if(dist > BLOCK_LEN * 0.5 && !grabbedBlock.pulled){
+          grabbedBlock.pulled = true;
+          removedCount++;
+          removedCountEl.textContent = removedCount;
+        }
+
+        syncRoomData();
+      }
+    } else if(controls.dragging){
+      const dx = clientX - controls.lastX;
+      const dy = clientY - controls.lastY;
+      controls.lastX = clientX; controls.lastY = clientY;
+      controls.theta -= dx * 0.0055;
+      controls.phi -= dy * 0.0045;
+      controls.phi = Math.max(controls.minPhi, Math.min(controls.maxPhi, controls.phi));
+      updateCameraFromControls();
+    }
+  }
+
+  function onPointerUp(){
+    if(grabbedBlock){
+      grabbedBlock.body.type = CANNON.Body.DYNAMIC;
+      grabbedBlock.body.wakeUp();
+      grabbedBlock.mesh.material.emissive.setHex(0x000000);
+      grabbedBlock.state = 'settled';
+      grabbedBlock = null;
+      syncRoomData();
+    }
+    controls.dragging = false;
+  }
+
+  const dom = renderer.domElement;
+  dom.addEventListener('pointerdown', (e) => onPointerDown(e.clientX, e.clientY));
+  dom.addEventListener('pointermove', (e) => onPointerMove(e.clientX, e.clientY));
+  window.addEventListener('pointerup', onPointerUp);
+
+  dom.addEventListener('wheel', (e)=>{
+    e.preventDefault();
+    controls.radius = Math.max(controls.minRadius, Math.min(controls.maxRadius, controls.radius + e.deltaY * 0.012));
+    updateCameraFromControls();
+  }, { passive:false });
+
+  // ================= ACCURATE COLLAPSE DETECTION =================
+  let collapsed = false;
+  const banner = document.getElementById('banner');
+  const resetBtn = document.getElementById('reset-btn');
+  const upVec = new THREE.Vector3(0,1,0);
+  const tmpQ = new THREE.Quaternion();
+  const tmpUp = new THREE.Vector3();
+
+  function checkCollapse(dt){
+    if(collapsed || settleTimer > 0) return;
+    let fallenCount = 0;
+
+    for(const b of blocks){
+      if(b.state === 'grabbed') continue;
+
+      // 1. Fallen off table or below ground level
+      if(b.body.position.y < START_Y - 0.4){
+        fallenCount++;
+        continue;
+      }
+
+      // 2. Measure true tilt angle (up vector alignment)
+      const q = b.body.quaternion;
+      tmpQ.set(q.x, q.y, q.z, q.w);
+      tmpUp.set(0,1,0).applyQuaternion(tmpQ);
+
+      // Dot product < 0.5 means tilted over 60 degrees sideways
+      if(tmpUp.dot(upVec) < 0.5){
+        fallenCount++;
+      }
+    }
+
+    if(fallenCount >= 4){
+      collapsed = true;
+      banner.innerHTML = 'The tower has fallen!<span class="small">Press Reset to rebuild.</span>';
+      banner.classList.add('show');
+      resetBtn.classList.add('urge');
+    }
+  }
+
+  // ================= RESET TOWER =================
+  function resetTower(fromRemote = false){
+    collapsed = false;
+    banner.classList.remove('show');
+    resetBtn.classList.remove('urge');
+
+    for(const b of blocks){
+      const hp = b.home.pos, hq = b.home.quat;
+      b.body.type = CANNON.Body.DYNAMIC;
+      b.body.position.set(hp.x, hp.y, hp.z);
+      b.body.quaternion.set(hq.x, hq.y, hq.z, hq.w);
+      b.body.velocity.set(0,0,0);
+      b.body.angularVelocity.set(0,0,0);
+      b.body.wakeUp();
+      b.mesh.position.copy(hp);
+      b.mesh.quaternion.copy(hq);
+      b.mesh.material.emissive.setHex(0x000000);
+      b.state = 'settled';
+      b.pulled = false;
+    }
+    removedCount = 0;
+    removedCountEl.textContent = 0;
+    settleTimer = 1.5;
+
+    if(!fromRemote) syncRoomData({ isReset: true });
+  }
+
+  resetBtn.addEventListener('click', () => resetTower(false));
+
+  // ================= MULTIPLAYER & LOBBY SYSTEM =================
+  let currentRoomId = null;
+  let myPlayerId = 'player_' + Math.floor(Math.random()*100000);
+  let myPlayerName = 'Player 1';
+  let isRemoteUpdate = false;
+
+  const modal = document.getElementById('lobby-modal');
+  const nameInput = document.getElementById('player-name-input');
+  const lobbyInput = document.getElementById('lobby-name-input');
+  const joinBtn = document.getElementById('join-lobby-btn');
+  const soloBtn = document.getElementById('solo-btn');
+  const roomText = document.getElementById('current-room-text');
+  const playersCountText = document.getElementById('online-players-count');
+
+  function joinLobby(roomId, playerName){
+    currentRoomId = roomId.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '') || 'main-room';
+    myPlayerName = playerName.trim() || 'Player 1';
+
+    roomText.textContent = `Lobby: ${currentRoomId}`;
+    modal.style.display = 'none';
+
+    if(!db) return; // solo mode fallback
+
+    const playerRef = ref(db, `lobbies/${currentRoomId}/players/${myPlayerId}`);
+    set(playerRef, { name: myPlayerName, active: true });
+    onDisconnect(playerRef).remove();
+
+    onValue(ref(db, `lobbies/${currentRoomId}/players`), (snap) => {
+      const players = snap.val() || {};
+      playersCountText.textContent = Object.keys(players).length;
+    });
+
+    onValue(ref(db, `lobbies/${currentRoomId}/gameState`), (snap) => {
+      const data = snap.val();
+      if(!data) return;
+
+      isRemoteUpdate = true;
+      if(data.isReset){
+        resetTower(true);
+      } else {
+        if(data.gravity && parseFloat(gravitySelect.value) !== data.gravity){
+          gravitySelect.value = data.gravity;
+          world.gravity.set(0, data.gravity, 0);
+        }
+        if(data.removedCount !== undefined){
+          removedCount = data.removedCount;
+          removedCountEl.textContent = removedCount;
+        }
+        if(data.blocks){
+          data.blocks.forEach((bd, idx) => {
+            const b = blocks[idx];
+            if(b && b !== grabbedBlock){
+              b.body.position.set(bd.x, bd.y, bd.z);
+              b.body.quaternion.set(bd.qx, bd.qy, bd.qz, bd.qw);
+              b.mesh.position.set(bd.x, bd.y, bd.z);
+              b.mesh.quaternion.set(bd.qx, bd.qy, bd.qz, bd.qw);
+            }
+          });
+        }
+      }
+      isRemoteUpdate = false;
+    });
+  }
+
+  function syncRoomData(extra = {}){
+    if(!currentRoomId || isRemoteUpdate || !db) return;
+    const blockData = blocks.map(b => ({
+      x: parseFloat(b.body.position.x.toFixed(3)),
+      y: parseFloat(b.body.position.y.toFixed(3)),
+      z: parseFloat(b.body.position.z.toFixed(3)),
+      qx: parseFloat(b.body.quaternion.x.toFixed(3)),
+      qy: parseFloat(b.body.quaternion.y.toFixed(3)),
+      qz: parseFloat(b.body.quaternion.z.toFixed(3)),
+      qw: parseFloat(b.body.quaternion.w.toFixed(3))
+    }));
+
+    set(ref(db, `lobbies/${currentRoomId}/gameState`), {
+      blocks: blockData,
+      gravity: parseFloat(gravitySelect.value),
+      removedCount: removedCount,
+      updatedBy: myPlayerId,
+      timestamp: Date.now(),
+      ...extra
+    });
+  }
+
+  joinBtn.addEventListener('click', () => {
+    joinLobby(lobbyInput.value, nameInput.value);
+  });
+
+  soloBtn.addEventListener('click', () => {
+    modal.style.display = 'none';
+    roomText.textContent = 'Solo Mode';
+  });
+
+  // ================= MAIN ANIMATION LOOP =================
+  const clock = new THREE.Clock();
+  const FIXED_DT = 1/60;
+
+  function animateFrame(){
+    requestAnimationFrame(animateFrame);
+    const dt = Math.min(0.05, clock.getDelta());
+    if(settleTimer > 0) settleTimer -= dt;
+
+    world.step(FIXED_DT, dt, 5);
+
+    for(const b of blocks){
+      if(b.state === 'grabbed') continue;
+      b.mesh.position.copy(b.body.position);
+      b.mesh.quaternion.copy(b.body.quaternion);
+    }
+
+    checkCollapse(dt);
+    renderer.render(scene, camera);
+  }
+
+  window.addEventListener('resize', ()=>{
+    camera.aspect = window.innerWidth/window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+
+  // Hide initial setup loader
+  setTimeout(()=>{
+    const loadingEl = document.getElementById('loading');
+    loadingEl.style.opacity = '0';
+    setTimeout(()=> loadingEl.style.display = 'none', 650);
+  }, 350);
+
+  animateFrame();
+})();
+</script>
+</body>
+</html>
